@@ -11,6 +11,8 @@ for (const [name, viewport] of [["movil", { width: 390, height: 844 }], ["pc", {
   page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && errors.push(`${name} console: ${m.text()}`));
   await page.goto(base + "/ganadores", { waitUntil: "networkidle" });
+  await page.screenshot({ path: `screenshots/${name}-0-con-aviso-cookies.png` });
+  await page.getByRole("button", { name: "Rechazar" }).click();
   await page.screenshot({ path: `screenshots/${name}-1-cuenta-atras.png` });
   // Sin recargar: al llegar a cero aparece el botón
   await page.getByRole("button", { name: "Conocer a los ganadores" }).waitFor({ timeout: 90_000 });
