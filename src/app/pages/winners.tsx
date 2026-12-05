@@ -67,13 +67,16 @@ function BigCountdown({ target, onDone }: { target: string; onDone: () => void }
   );
 }
 
-function CountdownStage({ site, onPublished }: { site: SiteInfo; onPublished: (d: WinnersData) => void }) {
+function CountdownStage({ target, onPublished, demo }: { target: string; onPublished: (d: WinnersData) => void; demo?: WinnersData }) {
   const [waiting, setWaiting] = useState(false);
-  const target = site.phase.results_at!;
   const startPolling = useCallback(() => setWaiting(true), []);
 
   useEffect(() => {
     if (!waiting) return;
+    if (demo) {
+      const t = setTimeout(() => onPublished(demo), 1500);
+      return () => clearTimeout(t);
+    }
     let stop = false;
     let tries = 0;
     const tick = async () => {
@@ -96,7 +99,7 @@ function CountdownStage({ site, onPublished }: { site: SiteInfo; onPublished: (d
       stop = true;
       clearTimeout(t);
     };
-  }, [waiting, onPublished]);
+  }, [waiting, onPublished, demo]);
 
   return (
     <div className="relative min-h-[82svh] overflow-hidden">
@@ -124,6 +127,48 @@ function CountdownStage({ site, onPublished }: { site: SiteInfo; onPublished: (d
         </p>
       </Section>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Demostración: /ganadores?demo=1 (datos inventados, no son resultados) */
+/* ------------------------------------------------------------------ */
+
+async function buildDemo(): Promise<WinnersData> {
+  const r = await fetch("/api/page?path=%2Fcategorias", { headers: { Accept: "application/json" } });
+  const j = (await r.json()) as { data: { categories: Winner["category"][] } };
+  const letters = ["A", "B", "C", "D", "E"];
+  let id = 900000;
+  const awards = j.data.categories
+    .filter((c) => c.votable)
+    .slice(0, 4)
+    .map((c) => {
+      const nominees = letters.slice(0, Math.max(3, Math.min(5, c.nominee_count || 4))).map((l) => ({
+        id: ++id,
+        slug: "",
+        name: `Candidatura ${l}`,
+        subtitle: "Ejemplo para la demostración",
+        reason: null,
+        bio: null,
+        merits: [],
+        links: [],
+        photo_portrait: null,
+        photo_square: null,
+        photo_wide: null,
+        photo_alt: null,
+        photo_credit: null,
+        category_id: c.id,
+      }));
+      return { category: c, nominees, winner: nominees[0], reason: null };
+    });
+  return { awards, published: true };
+}
+
+function DemoBanner() {
+  return (
+    <p className="sticky top-0 z-50 bg-lime px-4 py-2 text-center text-sm font-bold text-navy">
+      DEMOSTRACIÓN · Nombres inventados: no son los resultados reales
+    </p>
   );
 }
 
@@ -183,6 +228,16 @@ function PlayingCard({ award, flipped, onFlip, label }: { award: Winner; flipped
  */
 export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo }) {
   const [live, setLive] = useState<WinnersData>(data);
+  const [demo, setDemo] = useState<{ data: WinnersData; target: string } | null>(null);
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get("demo") !== "1") return;
+    buildDemo()
+      .then((d) => {
+        setLive({ awards: [], published: false });
+        setDemo({ data: d, target: new Date(Date.now() + 15_000).toISOString() });
+      })
+      .catch(() => {});
+  }, []);
   const [index, setIndex] = useState(-1); // -1 = portada
   const [flipped, setFlipped] = useState<Set<number>>(new Set());
   const awards = live.awards;
@@ -212,13 +267,21 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
   const onPublished = useCallback((d: WinnersData) => setLive(d), []);
 
   if (!live.published || !awards.length) {
-    if (site.phase.phase === "closed" && site.phase.results_at) return <CountdownStage site={site} onPublished={onPublished} />;
+    if (demo)
+      return (
+        <>
+          <DemoBanner />
+          <CountdownStage target={demo.target} onPublished={onPublished} demo={demo.data} />
+        </>
+      );
+    if (site.phase.phase === "closed" && site.phase.results_at) return <CountdownStage target={site.phase.results_at} onPublished={onPublished} />;
     return <NotYet site={site} />;
   }
 
   if (!current) {
     return (
       <div className="relative min-h-[82svh] overflow-hidden">
+        {demo && <DemoBanner />}
         <BrandCurve draw className="absolute -left-40 top-0 h-[75rem] w-[75rem] max-w-none" />
         <Section className="relative flex min-h-[78svh] flex-col items-center justify-center py-10 text-center">
           <div className="w-[min(80vw,30rem)]">
@@ -232,9 +295,11 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
             <button type="button" className="btn btn-lime px-10 py-5 text-lg" onClick={() => go(0)} autoFocus>
               Conocer a los ganadores
             </button>
-            <Link href="/palmares" className="text-sm font-semibold underline decoration-lime decoration-2 underline-offset-4">
-              Ver directamente el palmarés
-            </Link>
+            {!demo && (
+              <Link href="/palmares" className="text-sm font-semibold underline decoration-lime decoration-2 underline-offset-4">
+                Ver directamente el palmarés
+              </Link>
+            )}
           </div>
         </Section>
       </div>
@@ -246,6 +311,7 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
   const last = index === awards.length - 1;
   return (
     <div className="relative overflow-hidden">
+      {demo && <DemoBanner />}
       <BrandCurve key={`curve-${index}`} draw className="absolute -left-48 top-10 h-[80rem] w-[80rem] max-w-none" opacity={isFlipped ? 0.16 : 0.1} />
       <Section className="relative flex flex-col items-center pt-2 pb-36 text-center">
         <p className="kicker text-mist">
@@ -277,7 +343,7 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
                 <ul className="mt-5 flex flex-wrap justify-center gap-2.5">
                   {others.map((n, i) => (
                     <li key={n.id} className="mini-deal" style={{ animationDelay: `${0.55 + i * 0.12}s` }}>
-                      <Link href={`/nominados/${n.slug}`} className="flex items-center gap-2.5 rounded-full bg-white/10 py-1.5 pr-4 pl-1.5 ring-1 ring-white/15 transition hover:bg-white/15">
+                      <Link href={n.slug ? `/nominados/${n.slug}` : "/ganadores?demo=1"} className="flex items-center gap-2.5 rounded-full bg-white/10 py-1.5 pr-4 pl-1.5 ring-1 ring-white/15 transition hover:bg-white/15">
                         {n.photo_square || n.photo_portrait ? (
                           <img src={n.photo_square ?? n.photo_portrait ?? ""} alt="" className="h-9 w-9 rounded-full object-cover" />
                         ) : (
@@ -292,11 +358,11 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
                 </ul>
               </div>
             )}
-            <p className="reveal-after mt-6" style={{ animationDelay: "0.5s" }}>
+            {!demo && <p className="reveal-after mt-6" style={{ animationDelay: "0.5s" }}>
               <Link href={`/ganadores/${current.winner!.slug}`} className="text-sm font-semibold underline decoration-lime decoration-2 underline-offset-4">
                 Página del premio y distintivo para compartir
               </Link>
-            </p>
+            </p>}
           </div>
         )}
         <p className="sr-only" aria-live="polite">
@@ -328,9 +394,15 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
               Siguiente premio →
             </button>
           ) : (
-            <Link href="/palmares" className="btn btn-lime px-5">
-              Ver palmarés
-            </Link>
+            demo ? (
+              <button type="button" className="btn btn-lime px-5" onClick={() => location.reload()}>
+                Repetir la demo
+              </button>
+            ) : (
+              <Link href="/palmares" className="btn btn-lime px-5">
+                Ver palmarés
+              </Link>
+            )
           )}
         </div>
       </nav>
