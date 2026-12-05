@@ -134,40 +134,58 @@ function CountdownStage({ target, onPublished, demo }: { target: string; onPubli
 /* Demostración: /ganadores?demo=1 (datos inventados, no son resultados) */
 /* ------------------------------------------------------------------ */
 
-async function buildDemo(): Promise<WinnersData> {
-  const r = await fetch("/api/page?path=%2Fcategorias", { headers: { Accept: "application/json" } });
-  const j = (await r.json()) as { data: { categories: Winner["category"][] } };
-  const letters = ["A", "B", "C", "D", "E"];
-  let id = 900000;
-  const awards = j.data.categories
-    .filter((c) => c.votable)
-    .slice(0, 4)
-    .map((c) => {
-      const nominees = letters.slice(0, Math.max(3, Math.min(5, c.nominee_count || 4))).map((l) => ({
-        id: ++id,
-        slug: "",
-        name: `Candidatura ${l}`,
-        subtitle: "Ejemplo para la demostración",
-        reason: null,
-        bio: null,
-        merits: [],
-        links: [],
-        photo_portrait: null,
-        photo_square: null,
-        photo_wide: null,
-        photo_alt: null,
-        photo_credit: null,
-        category_id: c.id,
-      }));
-      return { category: c, nominees, winner: nominees[0], reason: null };
-    });
-  return { awards, published: true };
+/** Con sesión de administración: vista previa con las candidaturas reales y un ganador al azar. */
+async function isAdmin(): Promise<boolean> {
+  try {
+    const r = await fetch("/api/admin/me", { headers: { "X-Premios-Admin": "1" }, credentials: "same-origin" });
+    return r.ok;
+  } catch {
+    return false;
+  }
 }
 
-function DemoBanner() {
+async function buildDemo(): Promise<{ data: WinnersData; real: boolean }> {
+  const get = async <T,>(path: string) =>
+    ((await (await fetch(`/api/page?path=${encodeURIComponent(path)}`, { headers: { Accept: "application/json" } })).json()) as { data: T }).data;
+  const cats = (await get<{ categories: Winner["category"][] }>("/categorias")).categories.filter((c) => c.votable);
+  if (await isAdmin()) {
+    const awards: Winner[] = [];
+    for (const c of cats) {
+      const d = await get<{ nominees: Winner["nominees"] }>(`/categorias/${c.slug}`);
+      if (!d.nominees?.length) continue;
+      const winner = d.nominees[Math.floor(Math.random() * d.nominees.length)];
+      awards.push({ category: c, nominees: d.nominees, winner, reason: null });
+    }
+    return { data: { awards, published: true }, real: true };
+  }
+  const letters = ["A", "B", "C", "D", "E"];
+  let id = 900000;
+  const awards = cats.slice(0, 4).map((c) => {
+    const nominees = letters.slice(0, Math.max(3, Math.min(5, c.nominee_count || 4))).map((l) => ({
+      id: ++id,
+      slug: "",
+      name: `Candidatura ${l}`,
+      subtitle: "Ejemplo para la demostración",
+      reason: null,
+      bio: null,
+      merits: [],
+      links: [],
+      photo_portrait: null,
+      photo_square: null,
+      photo_wide: null,
+      photo_alt: null,
+      photo_credit: null,
+      category_id: c.id,
+    }));
+    return { category: c, nominees, winner: nominees[0], reason: null };
+  });
+  return { data: { awards, published: true }, real: false };
+}
+
+function DemoBanner({ real }: { real: boolean }) {
   return (
     <p className="sticky top-0 z-50 bg-lime px-4 py-2 text-center text-sm font-bold text-navy">
-      DEMOSTRACIÓN · Nombres inventados: no son los resultados reales
+      {real ? "VISTA PREVIA PARA LA ORGANIZACIÓN · Ganadores elegidos AL AZAR: no son los resultados" : "DEMOSTRACIÓN · Nombres inventados: no son los resultados reales"}
     </p>
   );
 }
@@ -228,13 +246,13 @@ function PlayingCard({ award, flipped, onFlip, label }: { award: Winner; flipped
  */
 export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo }) {
   const [live, setLive] = useState<WinnersData>(data);
-  const [demo, setDemo] = useState<{ data: WinnersData; target: string } | null>(null);
+  const [demo, setDemo] = useState<{ data: WinnersData; target: string; real: boolean } | null>(null);
   useEffect(() => {
     if (new URLSearchParams(location.search).get("demo") !== "1") return;
     buildDemo()
       .then((d) => {
         setLive({ awards: [], published: false });
-        setDemo({ data: d, target: new Date(Date.now() + 15_000).toISOString() });
+        setDemo({ data: d.data, real: d.real, target: new Date(Date.now() + 15_000).toISOString() });
       })
       .catch(() => {});
   }, []);
@@ -270,7 +288,7 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
     if (demo)
       return (
         <>
-          <DemoBanner />
+          <DemoBanner real={demo.real} />
           <CountdownStage target={demo.target} onPublished={onPublished} demo={demo.data} />
         </>
       );
@@ -281,7 +299,7 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
   if (!current) {
     return (
       <div className="relative min-h-[82svh] overflow-hidden">
-        {demo && <DemoBanner />}
+        {demo && <DemoBanner real={demo.real} />}
         <BrandCurve draw className="absolute -left-40 top-0 h-[75rem] w-[75rem] max-w-none" />
         <Section className="relative flex min-h-[78svh] flex-col items-center justify-center py-10 text-center">
           <div className="w-[min(80vw,30rem)]">
@@ -311,7 +329,7 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
   const last = index === awards.length - 1;
   return (
     <div className="relative overflow-hidden">
-      {demo && <DemoBanner />}
+      {demo && <DemoBanner real={demo.real} />}
       <BrandCurve key={`curve-${index}`} draw className="absolute -left-48 top-10 h-[80rem] w-[80rem] max-w-none" opacity={isFlipped ? 0.16 : 0.1} />
       <Section className="relative flex flex-col items-center pt-2 pb-36 text-center">
         <p className="kicker text-mist">
