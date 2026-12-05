@@ -121,7 +121,7 @@ def clasificacion(a, kind):
           {photo(x, ph, c['color'], '50%', c['ink'], ph//3)}
           <span style="font-family:Poppins;font-weight:700;font-size:{ph*0.5:.0f}px;width:{ph*0.8:.0f}px;text-align:left">{pos}.º</span>
           <span style="flex:1;text-align:left;font-weight:800;font-size:{(40 if story else 34) if len(x['name'])<30 else (33 if story else 28)}px;line-height:1.05">{E(x['name'])}</span>
-          {'<span style="font-family:Poppins;font-weight:700;font-size:24px;letter-spacing:.1em">GANADOR</span>' if win else ''}
+          <span style="display:flex;flex-direction:column;align-items:flex-end;line-height:1.05">{'<span style="font-family:Poppins;font-weight:700;font-size:20px;letter-spacing:.1em">GANADOR</span>' if win else ''}<span style="font-family:Poppins;font-weight:700;font-size:{30 if story else 26}px">{format(x.get('votes', 0), ',').replace(',', '.')} {'voto' if x.get('votes', 0) == 1 else 'votos'}</span></span>
         </li>""")
     body = f"""<div class="wrap" style="padding-top:{120 if story else 56}px">
       <img class="logo" src="logo-premios-infolinense.png" alt="" style="width:{360 if story else 250}px">

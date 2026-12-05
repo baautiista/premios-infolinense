@@ -93,17 +93,34 @@ async function base(env: Env) {
   return { categories, nominees };
 }
 
-function winnersFrom(categories: CategoryRow[], byCat: Map<number, NomineeRow[]>, settings: Settings): Winner[] {
+/** Votos válidos por candidatura. Solo se consulta con los ganadores publicados (caché de 60 s por instancia). */
+let voteCache: { at: number; map: Map<number, number> } | null = null;
+async function voteCounts(env: Env): Promise<Map<number, number>> {
+  if (voteCache && Date.now() - voteCache.at < 60_000) return voteCache.map;
+  const { results } = await env.DB.prepare(
+    "SELECT v.nominee_id, COUNT(*) AS n FROM votes v JOIN ballots b ON b.id = v.ballot_id WHERE b.status = 'valid' GROUP BY v.nominee_id",
+  ).all<{ nominee_id: number; n: number }>();
+  const map = new Map(results.map((r) => [r.nominee_id, r.n]));
+  voteCache = { at: Date.now(), map };
+  return map;
+}
+
+function winnersFrom(categories: CategoryRow[], byCat: Map<number, NomineeRow[]>, settings: Settings, counts?: Map<number, number>): Winner[] {
   return categories
     .filter((c) => c.winner_nominee_id)
     .map((c) => {
       const list = byCat.get(c.id) ?? [];
       const winner = list.find((n) => n.id === c.winner_nominee_id);
+      const ordered = counts
+        ? [...list].sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0) || a.name.localeCompare(b.name, "es"))
+        : orderNominees(list, settings.nominee_order);
+      const votes = counts && c.votable ? Object.fromEntries(list.map((n) => [n.id, counts.get(n.id) ?? 0])) : undefined;
       return {
         category: toPublicCategory(c, list.length),
-        nominees: orderNominees(list, settings.nominee_order).map(toPublicNominee),
+        nominees: ordered.map(toPublicNominee),
         winner: winner ? toPublicNominee(winner) : null,
         reason: c.winner_reason,
+        ...(votes ? { votes, total: Object.values(votes).reduce((s, n) => s + n, 0) } : {}),
       };
     })
     .filter((w) => w.winner)
@@ -305,7 +322,7 @@ async function winnersPage(ctx: Ctx, route: "winners" | "palmares"): Promise<Rou
   let awards: Winner[] = [];
   if (published) {
     const { categories, nominees } = await base(ctx.env);
-    awards = winnersFrom(categories, groupNominees(categories, nominees, ctx.phase), ctx.settings);
+    awards = winnersFrom(categories, groupNominees(categories, nominees, ctx.phase), ctx.settings, await voteCounts(ctx.env));
   }
   return page(ctx, route, { awards, published }, {
     title: route === "winners" ? `Descubre a los ganadores · ${SITE_NAME}` : `Palmarés · ${SITE_NAME}`,
@@ -318,7 +335,7 @@ async function winnersPage(ctx: Ctx, route: "winners" | "palmares"): Promise<Rou
 async function winnerPage(ctx: Ctx, slug: string): Promise<RoutePayload<WinnerData | null>> {
   if (ctx.phase !== "winners") return notFound(ctx);
   const { categories, nominees } = await base(ctx.env);
-  const award = winnersFrom(categories, groupNominees(categories, nominees, ctx.phase), ctx.settings).find(
+  const award = winnersFrom(categories, groupNominees(categories, nominees, ctx.phase), ctx.settings, await voteCounts(ctx.env)).find(
     (w) => w.winner?.slug === slug,
   );
   if (!award || !award.winner) return notFound(ctx);

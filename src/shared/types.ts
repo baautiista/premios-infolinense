@@ -64,6 +64,9 @@ export interface Winner {
   nominees: PublicNominee[];
   winner: PublicNominee | null;
   reason: string | null;
+  /** Votos válidos por candidatura (solo con los ganadores publicados). */
+  votes?: Record<number, number>;
+  total?: number;
 }
 
 export type RouteName =

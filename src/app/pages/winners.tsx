@@ -154,8 +154,9 @@ async function buildDemo(): Promise<{ data: WinnersData; real: boolean }> {
     cats.forEach((c, i) => {
       const nominees = lists[i].nominees ?? [];
       if (!nominees.length) return;
-      const winner = nominees[Math.floor(Math.random() * nominees.length)];
-      awards.push({ category: c, nominees, winner, reason: null });
+      const votes = Object.fromEntries(nominees.map((n) => [n.id, Math.floor(Math.random() * 400) + 20]));
+      const sorted = [...nominees].sort((a, b) => votes[b.id] - votes[a.id]);
+      awards.push({ category: c, nominees: sorted, winner: sorted[0], reason: null, votes, total: Object.values(votes).reduce((x, y) => x + y, 0) });
     });
     return { data: { awards, published: true }, real: true };
   }
@@ -178,7 +179,8 @@ async function buildDemo(): Promise<{ data: WinnersData; real: boolean }> {
       photo_credit: null,
       category_id: c.id,
     }));
-    return { category: c, nominees, winner: nominees[0], reason: null };
+    const votes = Object.fromEntries(nominees.map((n, i) => [n.id, 300 - i * 55]));
+    return { category: c, nominees, winner: nominees[0], reason: null, votes, total: Object.values(votes).reduce((x, y) => x + y, 0) };
   });
   return { data: { awards, published: true }, real: false };
 }
@@ -190,6 +192,10 @@ function DemoBanner({ real }: { real: boolean }) {
     </p>
   );
 }
+
+const fmt = (n: number) => n.toLocaleString("es-ES");
+const votesLabel = (n: number) => `${fmt(n)} ${n === 1 ? "voto" : "votos"}`;
+const pct = (n: number, total: number) => (total ? `${(Math.round((n / total) * 1000) / 10).toLocaleString("es-ES")} %` : "");
 
 /* ------------------------------------------------------------------ */
 /* Carta 3D                                                            */
@@ -364,11 +370,18 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
         ) : (
           <div className="mt-8 w-full max-w-3xl" key={`after-${index}`}>
             <p className="kicker reveal-after text-lime">¡Enhorabuena, {current.winner!.name}!</p>
+            {current.votes && (
+              <p className="reveal-after mt-3 text-[clamp(1.6rem,6vw,2.4rem)] font-black">
+                {votesLabel(current.votes[current.winner!.id] ?? 0)}
+                <span className="ml-2 text-lg font-semibold text-white/75">{pct(current.votes[current.winner!.id] ?? 0, current.total ?? 0)}</span>
+              </p>
+            )}
             {current.reason && <p className="reveal-after mx-auto mt-3 max-w-[48ch] text-lg leading-snug text-white/90">{current.reason}</p>}
             {others.length > 0 && (
               <div className="reveal-after mt-8 rounded-[1.75rem] bg-night/45 p-5 ring-1 ring-white/15 sm:p-7" style={{ animationDelay: "0.35s" }}>
                 <p className="text-lg font-bold">Enhorabuena también a todas las candidaturas de {c.name}</p>
                 <p className="mt-1 text-sm text-white/75">Su nominación ya es un reconocimiento a lo que aportan a La Línea.</p>
+                {current.total ? <p className="mt-1 text-sm font-semibold text-white/75">{votesLabel(current.total)} válidos en esta categoría.</p> : null}
                 <ul className="mt-5 flex flex-wrap justify-center gap-2.5">
                   {others.map((n, i) => (
                     <li key={n.id} className="mini-deal" style={{ animationDelay: `${0.55 + i * 0.12}s` }}>
@@ -381,6 +394,7 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
                           </span>
                         )}
                         <span className="text-sm font-bold">{n.name}</span>
+                        {current.votes && <span className="text-sm font-semibold text-white/70">· {votesLabel(current.votes[n.id] ?? 0)}</span>}
                       </Link>
                     </li>
                   ))}
@@ -454,6 +468,7 @@ export function PalmaresPage({ data, site }: { data: WinnersData; site: SiteInfo
                 <CategoryTag category={a.category} size="sm" />
                 <p className="mt-2 text-sm font-semibold text-mist">{a.category.award_title}</p>
                 <h2 className="display mt-1 text-[1.9rem] leading-tight group-hover:underline">{a.winner!.name}</h2>
+                {a.votes && <p className="mt-1 text-sm font-semibold text-lime">{votesLabel(a.votes[a.winner!.id] ?? 0)}</p>}
               </div>
             </Link>
           </li>

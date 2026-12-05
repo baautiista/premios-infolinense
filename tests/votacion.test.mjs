@@ -469,6 +469,9 @@ describe("Publicación automática de ganadores", () => {
     assert.equal(r.json.data.published, true);
     const award = r.json.data.awards.find((x) => x.category.id === a.categoryId);
     assert.equal(award.winner.id, w.id);
+    assert.equal(award.votes[w.id], 2, "votos válidos visibles al publicar");
+    assert.equal(award.votes[l.id], 1);
+    assert.equal(award.nominees[0].id, w.id, "ordenadas por votos");
     assert.ok(award.nominees.length > 1, "incluye al resto de candidaturas para felicitarlas");
     assert.equal(r.json.data.awards.find((x) => x.category.id === t.categoryId), undefined, "empate: sin ganador automático");
     assert.equal(await count("SELECT winner_nominee_id AS n FROM categories WHERE id = ?1", t.categoryId), null);
