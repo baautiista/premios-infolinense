@@ -149,13 +149,14 @@ async function buildDemo(): Promise<{ data: WinnersData; real: boolean }> {
     ((await (await fetch(`/api/page?path=${encodeURIComponent(path)}`, { headers: { Accept: "application/json" } })).json()) as { data: T }).data;
   const cats = (await get<{ categories: Winner["category"][] }>("/categorias")).categories.filter((c) => c.votable);
   if (await isAdmin()) {
+    const lists = await Promise.all(cats.map((c) => get<{ nominees: Winner["nominees"] }>(`/categorias/${c.slug}`).catch(() => ({ nominees: [] }))));
     const awards: Winner[] = [];
-    for (const c of cats) {
-      const d = await get<{ nominees: Winner["nominees"] }>(`/categorias/${c.slug}`);
-      if (!d.nominees?.length) continue;
-      const winner = d.nominees[Math.floor(Math.random() * d.nominees.length)];
-      awards.push({ category: c, nominees: d.nominees, winner, reason: null });
-    }
+    cats.forEach((c, i) => {
+      const nominees = lists[i].nominees ?? [];
+      if (!nominees.length) return;
+      const winner = nominees[Math.floor(Math.random() * nominees.length)];
+      awards.push({ category: c, nominees, winner, reason: null });
+    });
     return { data: { awards, published: true }, real: true };
   }
   const letters = ["A", "B", "C", "D", "E"];
@@ -247,14 +248,17 @@ function PlayingCard({ award, flipped, onFlip, label }: { award: Winner; flipped
 export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo }) {
   const [live, setLive] = useState<WinnersData>(data);
   const [demo, setDemo] = useState<{ data: WinnersData; target: string; real: boolean } | null>(null);
+  const [demoLoading, setDemoLoading] = useState(false);
   useEffect(() => {
     if (new URLSearchParams(location.search).get("demo") !== "1") return;
+    setDemoLoading(true);
     buildDemo()
       .then((d) => {
         setLive({ awards: [], published: false });
         setDemo({ data: d.data, real: d.real, target: new Date(Date.now() + 15_000).toISOString() });
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setDemoLoading(false));
   }, []);
   const [index, setIndex] = useState(-1); // -1 = portada
   const [flipped, setFlipped] = useState<Set<number>>(new Set());
@@ -285,6 +289,13 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
   const onPublished = useCallback((d: WinnersData) => setLive(d), []);
 
   if (!live.published || !awards.length) {
+    if (demoLoading)
+      return (
+        <Section className="flex min-h-[70svh] flex-col items-center justify-center text-center">
+          <span className="inline-block h-4 w-4 animate-pulse rounded-full bg-lime" aria-hidden="true" />
+          <p className="mt-4 text-xl font-semibold">Preparando la demostración…</p>
+        </Section>
+      );
     if (demo)
       return (
         <>
