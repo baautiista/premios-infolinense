@@ -108,7 +108,7 @@ def clasificacion(a, kind):
     story = kind == "story"
     c = a["category"]; r = a["ranking"]
     n = len(r)
-    row_h = (150 if n <= 5 else 124) if story else (118 if n <= 5 else 98)
+    row_h = ((200 if n <= 3 else 150) if n <= 5 else 124) if story else ((150 if n <= 3 else 118) if n <= 5 else 98)
     ph = row_h - 26
     rows = []
     pos = 0; last = None
