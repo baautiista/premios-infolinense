@@ -3,6 +3,9 @@ name: Imágenes de resultados para redes
 # El repositorio es público: el resultado se guarda CIFRADO (solo se descifra con la clave privada de la organización)
 # y el registro no muestra votos ni nombres.
 on:
+  # Automático justo después del cierre (00:02 h en Madrid del 6 de diciembre)
+  schedule:
+    - cron: "2 23 5 12 *"
   workflow_dispatch:
     inputs:
       prueba:
@@ -24,6 +27,8 @@ jobs:
         run: |
           now=$(date -u +%s); close=$(date -u -d '2026-12-05T22:59:00Z' +%s)
           [ "${{ inputs.prueba }}" = "true" ] || [ "$now" -ge "$close" ] || { echo "La votación aún no se ha cerrado."; exit 1; }
+          # La programación anual solo vale para 2026
+          [ "${{ github.event_name }}" != "schedule" ] || [ "$(date -u +%Y)" = "2026" ] || exit 1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -52,6 +57,15 @@ jobs:
           python scripts/redes/render.py resultados /tmp/data.json /tmp/out
           cp /tmp/notas.txt /tmp/out/LEEME.txt
           cd /tmp && zip -qr resultados.zip out
+      - name: Subir a la carpeta privada del panel (Imágenes para redes)
+        run: |
+          cd /tmp/out
+          for f in *.png LEEME.txt; do
+            ct=image/png; [ "$f" = LEEME.txt ] && ct="text/plain; charset=utf-8"
+            npx --yes wrangler@4 r2 object put "premios-infolinense-media/privado/redes/$f" --file "$f" --content-type "$ct" --remote > /dev/null
+          done
+          npx --yes wrangler@4 r2 object put "premios-infolinense-media/privado/redes/premios-infolinense-2026-redes.zip" --file /tmp/resultados.zip --content-type application/zip --remote > /dev/null
+          echo "Subidas $(ls *.png | wc -l) imágenes"
       - name: Cifrar y guardar
         run: |
           openssl rand -hex 32 > /tmp/clave.txt

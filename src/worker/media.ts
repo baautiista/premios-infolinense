@@ -36,7 +36,7 @@ export async function storeMedia(env: Env, request: Request, actor: string): Pro
 
 /** GET /media/<clave> — sirve imágenes desde R2 con caché larga (las claves son únicas). */
 export async function serveMedia(env: Env, request: Request, key: string): Promise<Response> {
-  if (!/^[A-Za-z0-9/_.-]+$/.test(key) || key.includes("..")) return new Response("No encontrado", { status: 404 });
+  if (!/^[A-Za-z0-9/_.-]+$/.test(key) || key.includes("..") || key.startsWith("privado/")) return new Response("No encontrado", { status: 404 });
   const obj = await env.MEDIA.get(key, { onlyIf: request.headers });
   if (!obj) return new Response("No encontrado", { status: 404 });
   const headers = new Headers();

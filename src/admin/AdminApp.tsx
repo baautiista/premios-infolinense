@@ -53,7 +53,7 @@ interface Nominee {
   position: number;
 }
 
-type Tab = "resumen" | "edicion" | "categorias" | "candidaturas" | "resultados" | "revision" | "incidencias" | "ganadores" | "patrocinadores" | "paginas" | "auditoria";
+type Tab = "resumen" | "edicion" | "categorias" | "candidaturas" | "resultados" | "revision" | "incidencias" | "ganadores" | "redes" | "patrocinadores" | "paginas" | "auditoria";
 const TABS: { id: Tab; label: string; admin?: boolean }[] = [
   { id: "resumen", label: "Resumen" },
   { id: "edicion", label: "Fases y fechas", admin: true },
@@ -63,6 +63,7 @@ const TABS: { id: Tab; label: string; admin?: boolean }[] = [
   { id: "revision", label: "Revisión de votos", admin: true },
   { id: "incidencias", label: "Incidencias", admin: true },
   { id: "ganadores", label: "Ganadores", admin: true },
+  { id: "redes", label: "Imágenes para redes", admin: true },
   { id: "patrocinadores", label: "Patrocinadores" },
   { id: "paginas", label: "Páginas" },
   { id: "auditoria", label: "Auditoría" },
@@ -248,6 +249,7 @@ export function AdminApp() {
         {active === "revision" && <Review {...ctx} />}
         {active === "incidencias" && <Incidents {...ctx} />}
         {active === "ganadores" && <Winners {...ctx} />}
+        {active === "redes" && <SocialImages />}
         {active === "patrocinadores" && <Sponsors {...ctx} />}
         {active === "paginas" && <Pages {...ctx} />}
         {active === "auditoria" && <Audit />}
@@ -898,6 +900,103 @@ async function downloadCsv(run: Ctx["run"]) {
     a.download = `premios-infolinense-resultados-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
   }, "CSV descargado (queda registrado en la auditoría)");
+}
+
+/* Imágenes para redes: se generan en la nube al cerrar la votación y se guardan en una carpeta privada. */
+interface SocialFile {
+  name: string;
+  size: number;
+  uploaded: string;
+}
+async function fetchBlob(name: string): Promise<string> {
+  const r = await fetch(`/api/admin/redes/${name}`, { credentials: "same-origin", headers: { "X-Premios-Admin": "1" } });
+  if (!r.ok) throw new Error(String(r.status));
+  return URL.createObjectURL(await r.blob());
+}
+function SocialImages() {
+  const { data, reload } = useLoad(() => api<{ files: SocialFile[] }>("GET", "/redes"));
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [note, setNote] = useState<string>("");
+  useEffect(() => {
+    if (!data) return;
+    let cancel = false;
+    (async () => {
+      for (const f of data.files) {
+        if (cancel) return;
+        if (f.name.endsWith(".png")) {
+          const u = await fetchBlob(f.name).catch(() => "");
+          if (u) setUrls((m) => ({ ...m, [f.name]: u }));
+        } else if (f.name.endsWith(".txt")) {
+          const r = await fetch(`/api/admin/redes/${f.name}`, { credentials: "same-origin", headers: { "X-Premios-Admin": "1" } });
+          if (r.ok) setNote(await r.text());
+        }
+      }
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [data]);
+  if (!data) return <Card>Cargando…</Card>;
+  const pngs = data.files.filter((f) => f.name.endsWith(".png"));
+  const zip = data.files.find((f) => f.name.endsWith(".zip"));
+  const download = async (name: string) => {
+    const u = urls[name] ?? (await fetchBlob(name));
+    const a = document.createElement("a");
+    a.href = u;
+    a.download = name;
+    a.click();
+  };
+  const label = (n: string) =>
+    n
+      .replace(/\.png$/, "")
+      .replace(/^(story|post)-\d+-/, "")
+      .replace(/-/g, " ");
+  return (
+    <>
+      <Card>
+        <h2 className="text-xl font-black">Imágenes para redes</h2>
+        <p className="mt-2 text-sm text-white/80">
+          Stories (1080×1920) y posts (1080×1350) con los ganadores y la clasificación de cada categoría. Se generan solas en la nube al cerrar la votación y solo
+          las ve la administración. {pngs.length ? `Generadas: ${new Date(pngs[0].uploaded).toLocaleString("es-ES", { timeZone: "Europe/Madrid" })}.` : "Todavía no hay imágenes."}
+        </p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          {zip && (
+            <button type="button" className="rounded-full bg-[#C8F031] px-5 py-2.5 font-bold text-[#081A54]" onClick={() => download(zip.name)}>
+              Descargar todas (.zip)
+            </button>
+          )}
+          <button type="button" className="rounded-full px-5 py-2.5 font-bold ring-1 ring-white/30" onClick={reload}>
+            Actualizar
+          </button>
+        </div>
+        {note && <pre className="mt-4 rounded-2xl bg-black/20 p-3 text-xs whitespace-pre-wrap">{note}</pre>}
+      </Card>
+      {(["story", "post"] as const).map((kind) => {
+        const list = pngs.filter((f) => f.name.startsWith(kind + "-"));
+        if (!list.length) return null;
+        return (
+          <Card key={kind}>
+            <h3 className="text-lg font-black">{kind === "story" ? "Stories 9:16" : "Posts 4:5"}</h3>
+            <ul className={`mt-4 grid gap-4 ${kind === "story" ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-6" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"}`}>
+              {list.map((f) => (
+                <li key={f.name} className="space-y-2">
+                  {urls[f.name] ? (
+                    <img src={urls[f.name]} alt={label(f.name)} className="w-full rounded-xl ring-1 ring-white/15" />
+                  ) : (
+                    <div className={`w-full animate-pulse rounded-xl bg-white/10 ${kind === "story" ? "aspect-[9/16]" : "aspect-[4/5]"}`} />
+                  )}
+                  <p className="text-xs leading-tight text-white/80 capitalize">{label(f.name)}</p>
+                  <button type="button" className="w-full rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold hover:bg-white/20" onClick={() => download(f.name)}>
+                    Descargar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        );
+      })}
+    </>
+  );
 }
 
 function Results({ run }: Ctx) {

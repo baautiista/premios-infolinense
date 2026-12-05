@@ -191,6 +191,32 @@ export async function handleAdmin(env: Env, request: Request, url: URL): Promise
   // Imágenes
   if (path === "/media" && method === "POST") return storeMedia(env, request, actor);
 
+  // Imágenes para redes generadas en la nube (carpeta privada de R2, solo administración)
+  if (seg[0] === "redes" && method === "GET") {
+    requireRole(user, "admin");
+    if (seg.length === 1) {
+      const list = await env.MEDIA.list({ prefix: "privado/redes/", limit: 500 });
+      return json({
+        ok: true,
+        files: list.objects
+          .map((o) => ({ name: o.key.slice("privado/redes/".length), size: o.size, uploaded: o.uploaded.toISOString() }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      });
+    }
+    const name = seg.slice(1).join("/");
+    if (!/^[a-z0-9._-]+$/.test(name)) throw new HttpError(400, "invalid_field");
+    const obj = await env.MEDIA.get(`privado/redes/${name}`);
+    if (!obj) throw new HttpError(404, "not_found");
+    return new Response(obj.body, {
+      headers: {
+        "Content-Type": name.endsWith(".zip") ? "application/zip" : name.endsWith(".txt") ? "text/plain; charset=utf-8" : "image/png",
+        "Content-Disposition": `attachment; filename="${name}"`,
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+
   // Resultados internos y control de fraude (solo administración)
   if (path === "/results" && method === "GET") {
     requireRole(user, "admin");
