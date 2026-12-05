@@ -32,14 +32,19 @@ jobs:
           python-version: "3.12"
       - run: pip install playwright==1.49.1 && python -m playwright install --with-deps chromium
       - name: Resultados (sin mostrarlos en el registro)
+        env:
+          DB_NAME: premios-infolinense
         run: |
+          ID=$(npx --yes wrangler@4 d1 list --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const l=JSON.parse(d);const x=l.find(b=>b.name===process.env.DB_NAME);process.stdout.write(x?x.uuid:"")})')
+          [ -n "$ID" ] || { echo "No encuentro la base de datos"; exit 1; }
+          sed -i "s/REEMPLAZAR_CON_EL_ID_DE_D1/$ID/" wrangler.toml
           npx --yes wrangler@4 d1 execute premios-infolinense --remote --json --command "
             SELECT c.id AS cid, c.name AS cname, c.award_title, c.color, c.ink, c.position AS cpos, c.winner_nominee_id,
                    n.id AS nid, n.name AS nname, n.subtitle, n.photo_portrait, n.photo_square,
                    ${{ inputs.prueba && '0' || '(SELECT COUNT(*) FROM votes v JOIN ballots b ON b.id = v.ballot_id WHERE v.nominee_id = n.id AND v.category_id = c.id AND b.status = ''valid'')' }} AS votes
               FROM categories c JOIN nominees n ON n.category_id = c.id
              WHERE c.published = 1 AND c.votable = 1 AND n.published = 1 AND n.is_alternate = 0
-             ORDER BY c.position, n.id" > /tmp/raw.json 2>/tmp/wrangler.log || { tail -5 /tmp/wrangler.log; exit 1; }
+             ORDER BY c.position, n.id" > /tmp/raw.json 2>/tmp/wrangler.log || { tail -5 /tmp/wrangler.log; [ "${{ inputs.prueba }}" = "true" ] && head -c 800 /tmp/raw.json; exit 1; }
           python scripts/redes/datos.py /tmp/raw.json /tmp/data.json > /tmp/notas.txt
       - name: Imágenes
         run: |
