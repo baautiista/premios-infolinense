@@ -23,53 +23,217 @@ function NotYet({ site }: { site: SiteInfo }) {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Cuenta atrás hasta la publicación                                   */
+/* ------------------------------------------------------------------ */
+
+function useNow(active = true) {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+function BigCountdown({ target, onDone }: { target: string; onDone: () => void }) {
+  const now = useNow();
+  const end = Date.parse(target);
+  const diff = now === null ? null : Math.max(0, end - now);
+  const done = diff === 0;
+  useEffect(() => {
+    if (done) onDone();
+  }, [done, onDone]);
+  const parts =
+    diff === null
+      ? null
+      : [
+          { v: Math.floor(diff / 86_400_000), l: "días" },
+          { v: Math.floor((diff / 3_600_000) % 24), l: "horas" },
+          { v: Math.floor((diff / 60_000) % 60), l: "minutos" },
+          { v: Math.floor((diff / 1000) % 60), l: "segundos" },
+        ].filter((p, i) => i > 0 || p.v > 0);
+  return (
+    <div className="flex justify-center gap-2 sm:gap-4" role="timer" aria-live="off">
+      {(parts ?? [0, 1, 2].map(() => ({ v: null as number | null, l: "" }))).map((p, i) => (
+        <div key={i} className="min-w-[4.6rem] rounded-3xl bg-night/55 px-3 py-4 text-center ring-1 ring-white/20 sm:min-w-28 sm:px-5 sm:py-6">
+          <span className="display block text-[clamp(2.4rem,11vw,4.6rem)] leading-none tabular-nums">{p.v === null ? "··" : String(p.v).padStart(2, "0")}</span>
+          <span className="mt-2 block text-[0.72rem] font-semibold tracking-wide text-mist uppercase">{p.l || " "}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CountdownStage({ site, onPublished }: { site: SiteInfo; onPublished: (d: WinnersData) => void }) {
+  const [waiting, setWaiting] = useState(false);
+  const target = site.phase.results_at!;
+  const startPolling = useCallback(() => setWaiting(true), []);
+
+  useEffect(() => {
+    if (!waiting) return;
+    let stop = false;
+    let tries = 0;
+    const tick = async () => {
+      if (stop) return;
+      tries++;
+      try {
+        const r = await fetch("/api/page?path=%2Fganadores", { headers: { Accept: "application/json" }, cache: "no-store" });
+        const j = (await r.json()) as { data?: WinnersData };
+        if (j.data?.published && j.data.awards.length) {
+          onPublished(j.data);
+          return;
+        }
+      } catch {
+        /* reintenta */
+      }
+      setTimeout(tick, Math.min(15000, 2500 + tries * 500));
+    };
+    const t = setTimeout(tick, 1200);
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  }, [waiting, onPublished]);
+
+  return (
+    <div className="relative min-h-[82svh] overflow-hidden">
+      <BrandCurve draw className="absolute -left-40 top-0 h-[75rem] w-[75rem] max-w-none" />
+      <Section className="relative flex min-h-[80svh] flex-col items-center justify-center py-10 text-center">
+        <div className="w-[min(70vw,24rem)]">
+          <Logo animate priority />
+        </div>
+        <p className="kicker anim-rise anim-delay-1 mt-10 text-lime">Votaciones cerradas</p>
+        <h1 className="display anim-rise anim-delay-1 mt-3 text-[clamp(2.2rem,8vw,4.2rem)]">
+          {waiting ? "¡Ha llegado el momento!" : "Los ganadores, en muy poco"}
+        </h1>
+        <div className="anim-rise anim-delay-2 mt-9">
+          {waiting ? (
+            <p className="flex items-center gap-3 text-xl font-semibold text-white/90">
+              <span className="inline-block h-3 w-3 animate-pulse rounded-full bg-lime" aria-hidden="true" />
+              Preparando los resultados…
+            </p>
+          ) : (
+            <BigCountdown target={target} onDone={startPolling} />
+          )}
+        </div>
+        <p className="anim-rise anim-delay-3 mt-8 max-w-[38ch] text-lg text-white/85">
+          {waiting ? "En unos segundos podrás descubrir a los ganadores." : <>Publicación de los ganadores: {formatMadrid(target)}. No hace falta recargar la página.</>}
+        </p>
+      </Section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Carta 3D                                                            */
+/* ------------------------------------------------------------------ */
+
+function PlayingCard({ award, flipped, onFlip, label }: { award: Winner; flipped: boolean; onFlip: () => void; label: string }) {
+  const c = award.category;
+  const w = award.winner!;
+  return (
+    <div className="deck">
+      <div className="deal-in">
+        <button
+          type="button"
+          onClick={onFlip}
+          disabled={flipped}
+          aria-label={flipped ? `${c.name}: ${w.name}` : `Dar la vuelta a la carta de ${c.name}`}
+          className={`card3d ${flipped ? "is-flipped" : ""}`}
+        >
+          {/* Cara: ganador */}
+          <span className="card-face card-front" style={{ background: c.color, color: c.ink }}>
+            <span className="block p-2.5 pb-0">
+              <Portrait nominee={w} color={c.color} priority className="rounded-[1.1rem]" />
+            </span>
+            <span className="block px-4 pt-3 pb-4 text-left">
+              <span className="block text-[0.68rem] font-bold tracking-[0.14em] uppercase opacity-80">{label}</span>
+              <span className="display mt-1 block text-[clamp(1.35rem,6vw,1.9rem)] leading-[1.02]">{w.name}</span>
+              {w.subtitle && <span className="mt-1 block truncate text-sm font-semibold opacity-80">{w.subtitle}</span>}
+            </span>
+            <span className="card-shine" aria-hidden="true" />
+          </span>
+          {/* Dorso */}
+          <span className="card-face card-back" style={{ background: c.color === "#FFFFFF" ? "#080B8F" : c.color }}>
+            <span className="card-back-frame" aria-hidden="true" />
+            <span className="relative flex h-full flex-col items-center justify-center gap-5 px-6">
+              <span className="block w-full max-w-[13rem]">
+                <Logo />
+              </span>
+              <span className="text-xs font-bold tracking-[0.2em] text-white/85 uppercase">{c.name}</span>
+            </span>
+          </span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* «Descubre a los ganadores»                                          */
+/* ------------------------------------------------------------------ */
+
 /**
- * «Descubre a los ganadores»: presentación digital, premio a premio.
- * Teclado: ← → para moverse, Intro para revelar. Respeta «reducir movimiento».
+ * Presentación digital: cuenta atrás → «Conocer a los ganadores» → una carta por premio,
+ * que se reparte boca abajo y se gira en 3D. En cada premio, enhorabuena al resto de candidaturas.
+ * Teclado: → siguiente, ← anterior, Intro gira la carta. Respeta «reducir movimiento».
  */
 export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo }) {
+  const [live, setLive] = useState<WinnersData>(data);
   const [index, setIndex] = useState(-1); // -1 = portada
-  const [revealed, setRevealed] = useState<Set<number>>(new Set());
-  const live = useRef<HTMLParagraphElement>(null);
-  const awards = data.awards;
+  const [flipped, setFlipped] = useState<Set<number>>(new Set());
+  const awards = live.awards;
   const current = index >= 0 ? awards[index] : null;
-  const isRevealed = revealed.has(index);
+  const isFlipped = flipped.has(index);
 
-  const reveal = useCallback(() => setRevealed((s) => new Set(s).add(index)), [index]);
-  const go = useCallback((i: number) => setIndex(Math.max(-1, Math.min(awards.length - 1, i))), [awards.length]);
+  const flip = useCallback(() => setFlipped((s) => new Set(s).add(index)), [index]);
+  const go = useCallback(
+    (i: number) => {
+      setIndex(Math.max(-1, Math.min(awards.length - 1, i)));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [awards.length],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === "ArrowRight") go(index + 1);
       if (e.key === "ArrowLeft") go(index - 1);
-      if (e.key === "Enter" && index >= 0 && !isRevealed) reveal();
+      if (e.key === "Enter" && index >= 0 && !isFlipped) flip();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, isRevealed, go, reveal]);
+  }, [index, isFlipped, go, flip]);
 
-  if (!data.published) return <NotYet site={site} />;
-  if (!awards.length) return <NotYet site={site} />;
+  const onPublished = useCallback((d: WinnersData) => setLive(d), []);
+
+  if (!live.published || !awards.length) {
+    if (site.phase.phase === "closed" && site.phase.results_at) return <CountdownStage site={site} onPublished={onPublished} />;
+    return <NotYet site={site} />;
+  }
 
   if (!current) {
     return (
-      <div className="relative min-h-[80svh] overflow-hidden">
+      <div className="relative min-h-[82svh] overflow-hidden">
         <BrandCurve draw className="absolute -left-40 top-0 h-[75rem] w-[75rem] max-w-none" />
-        <Section className="relative flex min-h-[75svh] flex-col items-center justify-center py-10 text-center">
-          <div className="w-[min(86vw,32rem)]">
+        <Section className="relative flex min-h-[78svh] flex-col items-center justify-center py-10 text-center">
+          <div className="w-[min(80vw,30rem)]">
             <Logo animate priority />
           </div>
-          <h1 className="display anim-rise anim-delay-1 mt-10 text-[clamp(2.4rem,9vw,4.6rem)]">Descubre a los ganadores</h1>
+          <h1 className="display anim-rise anim-delay-1 mt-10 text-[clamp(2.4rem,9vw,4.6rem)]">Ya tenemos ganadores</h1>
           <p className="anim-rise anim-delay-2 mt-4 max-w-[34ch] text-xl text-white/90">
-            {awards.length} premios elegidos por votación popular.
+            {awards.length} premios elegidos por votación popular. Descúbrelos uno a uno.
           </p>
-          <div className="anim-rise anim-delay-3 mt-9 flex flex-col gap-3 sm:flex-row">
-            <button type="button" className="btn btn-lime" onClick={() => go(0)}>
-              Empezar
+          <div className="anim-rise anim-delay-3 mt-9 flex flex-col items-center gap-4">
+            <button type="button" className="btn btn-lime px-10 py-5 text-lg" onClick={() => go(0)} autoFocus>
+              Conocer a los ganadores
             </button>
-            <Link href="/palmares" className="btn btn-ghost">
-              Ver el palmarés completo
+            <Link href="/palmares" className="text-sm font-semibold underline decoration-lime decoration-2 underline-offset-4">
+              Ver directamente el palmarés
             </Link>
           </div>
         </Section>
@@ -78,68 +242,65 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
   }
 
   const c = current.category;
-  const w = current.winner!;
+  const others = current.nominees.filter((n) => n.id !== current.winner!.id);
+  const last = index === awards.length - 1;
   return (
     <div className="relative overflow-hidden">
-      <BrandCurve key={`curve-${index}-${isRevealed}`} draw className="absolute -left-48 top-10 h-[80rem] w-[80rem] max-w-none" opacity={isRevealed ? 0.16 : 0.1} />
-      <Section className="relative flex min-h-[78svh] flex-col items-center pt-4 pb-32 text-center">
+      <BrandCurve key={`curve-${index}`} draw className="absolute -left-48 top-10 h-[80rem] w-[80rem] max-w-none" opacity={isFlipped ? 0.16 : 0.1} />
+      <Section className="relative flex flex-col items-center pt-2 pb-36 text-center">
         <p className="kicker text-mist">
           Premio {index + 1} de {awards.length}
         </p>
-        <div className="mt-5" key={`tag-${index}`}>
-          <CategoryTag category={c} size="xl" className="anim-rise" />
+        <div className="mt-4" key={`tag-${index}`}>
+          <CategoryTag category={c} size="lg" className="anim-rise" />
         </div>
-        <h1 className="display anim-rise anim-delay-1 mt-4 text-[clamp(2.2rem,8vw,4.2rem)]" key={`h-${index}`}>
+        <h1 className="display anim-rise anim-delay-1 mt-3 text-[clamp(1.9rem,7vw,3.4rem)]" key={`h-${index}`}>
           {c.award_title ?? c.name}
         </h1>
 
-        {!isRevealed ? (
-          <div className="mt-10 w-full" key={`n-${index}`}>
-            {current.nominees.length > 1 && (
-              <>
-                <p className="kicker text-mist">Las candidaturas</p>
-                <ul className="mx-auto mt-5 flex max-w-4xl flex-wrap justify-center gap-3">
-                  {current.nominees.map((n, i) => (
-                    <li key={n.id} className="anim-rise" style={{ animationDelay: `${0.2 + i * 0.08}s` }}>
-                      <span className="flex items-center gap-3 rounded-full bg-white/10 py-1.5 pr-5 pl-1.5 ring-1 ring-white/15">
+        <div className="mt-7 sm:mt-9" key={`card-${index}`}>
+          <PlayingCard award={current} flipped={isFlipped} onFlip={flip} label={c.votable ? "Elección del público" : "Reconocimiento"} />
+        </div>
+
+        {!isFlipped ? (
+          <button type="button" className="btn btn-lime mt-8 anim-rise anim-delay-3" onClick={flip} key={`b-${index}`}>
+            Descubrir al ganador
+          </button>
+        ) : (
+          <div className="mt-8 w-full max-w-3xl" key={`after-${index}`}>
+            <p className="kicker reveal-after text-lime">¡Enhorabuena, {current.winner!.name}!</p>
+            {current.reason && <p className="reveal-after mx-auto mt-3 max-w-[48ch] text-lg leading-snug text-white/90">{current.reason}</p>}
+            {others.length > 0 && (
+              <div className="reveal-after mt-8 rounded-[1.75rem] bg-night/45 p-5 ring-1 ring-white/15 sm:p-7" style={{ animationDelay: "0.35s" }}>
+                <p className="text-lg font-bold">Enhorabuena también a todas las candidaturas de {c.name}</p>
+                <p className="mt-1 text-sm text-white/75">Su nominación ya es un reconocimiento a lo que aportan a La Línea.</p>
+                <ul className="mt-5 flex flex-wrap justify-center gap-2.5">
+                  {others.map((n, i) => (
+                    <li key={n.id} className="mini-deal" style={{ animationDelay: `${0.55 + i * 0.12}s` }}>
+                      <Link href={`/nominados/${n.slug}`} className="flex items-center gap-2.5 rounded-full bg-white/10 py-1.5 pr-4 pl-1.5 ring-1 ring-white/15 transition hover:bg-white/15">
                         {n.photo_square || n.photo_portrait ? (
-                          <img src={n.photo_square ?? n.photo_portrait ?? ""} alt="" className="h-10 w-10 rounded-full object-cover" />
+                          <img src={n.photo_square ?? n.photo_portrait ?? ""} alt="" className="h-9 w-9 rounded-full object-cover" />
                         ) : (
-                          <span className="grid h-10 w-10 place-items-center rounded-full text-sm font-black" style={{ background: c.color, color: c.ink }} aria-hidden="true">
+                          <span className="grid h-9 w-9 place-items-center rounded-full text-xs font-black" style={{ background: c.color, color: c.ink }} aria-hidden="true">
                             {initials(n.name)}
                           </span>
                         )}
-                        <span className="font-bold">{n.name}</span>
-                      </span>
+                        <span className="text-sm font-bold">{n.name}</span>
+                      </Link>
                     </li>
                   ))}
                 </ul>
-              </>
+              </div>
             )}
-            <button type="button" className="btn btn-lime mt-10" onClick={reveal} autoFocus>
-              {c.votable ? "Revelar quién gana" : "Descubrir el reconocimiento"}
-            </button>
-          </div>
-        ) : (
-          <div className="mt-8 grid w-full max-w-5xl items-center gap-6 text-left md:mt-10 md:grid-cols-[0.8fr_1.2fr] md:gap-8" key={`w-${index}`}>
-            <div className="portrait-in mx-auto w-full max-w-[13rem] sm:max-w-xs md:max-w-none">
-              <Portrait nominee={w} color={c.color} priority />
-            </div>
-            <div className="text-center md:text-left">
-              <p className="kicker anim-rise text-lime">{c.votable ? "Elección del público" : "Concedido por la redacción"}</p>
-              <h2 className="display winner-name mt-3 text-[clamp(2.6rem,10vw,5.6rem)]">{w.name}</h2>
-              {w.subtitle && <p className="anim-rise anim-delay-1 mt-2 text-xl font-semibold text-mist">{w.subtitle}</p>}
-              {current.reason && <p className="anim-rise anim-delay-2 mt-6 text-[1.2rem] leading-snug text-white/90">{current.reason}</p>}
-              <p className="anim-rise anim-delay-3 mt-6">
-                <Link href={`/ganadores/${w.slug}`} className="font-semibold underline decoration-lime decoration-2">
-                  Página del premio y distintivo
-                </Link>
-              </p>
-            </div>
+            <p className="reveal-after mt-6" style={{ animationDelay: "0.5s" }}>
+              <Link href={`/ganadores/${current.winner!.slug}`} className="text-sm font-semibold underline decoration-lime decoration-2 underline-offset-4">
+                Página del premio y distintivo para compartir
+              </Link>
+            </p>
           </div>
         )}
-        <p ref={live} className="sr-only" aria-live="polite">
-          {isRevealed ? `${c.name}: ${w.name}` : ""}
+        <p className="sr-only" aria-live="polite">
+          {isFlipped ? `${c.name}: gana ${current.winner!.name}` : ""}
         </p>
       </Section>
 
@@ -157,16 +318,13 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
                   aria-label={`${a.category.name}${i === index ? " (actual)" : ""}`}
                   aria-current={i === index ? "step" : undefined}
                   className="block h-2.5 rounded-full transition-all"
-                  style={{ width: i === index ? 28 : 10, background: i === index ? a.category.color : "rgba(255,255,255,0.35)" }}
+                  style={{ width: i === index ? 28 : 10, background: i === index ? "#c8f031" : flipped.has(i) ? "rgba(255,255,255,0.75)" : "rgba(255,255,255,0.3)" }}
                 />
               </li>
             ))}
           </ol>
-          <Link href="/palmares" className="text-sm font-semibold underline sm:hidden">
-            Palmarés
-          </Link>
-          {index < awards.length - 1 ? (
-            <button type="button" className="btn btn-primary px-5" onClick={() => go(index + 1)}>
+          {!last ? (
+            <button type="button" className={`btn px-5 ${isFlipped ? "btn-lime" : "btn-primary"}`} onClick={() => go(index + 1)}>
               Siguiente premio →
             </button>
           ) : (

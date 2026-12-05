@@ -252,6 +252,122 @@
   animation: portrait-in 0.9s var(--ease-brand) both;
 }
 
+/* ---------- Cartas 3D de la revelación de ganadores ---------- */
+.deck {
+  perspective: 1600px;
+  perspective-origin: 50% 30%;
+}
+.deal-in {
+  animation: deal 1.05s cubic-bezier(0.18, 0.85, 0.25, 1.08) both;
+  transform-style: preserve-3d;
+}
+@keyframes deal {
+  0% {
+    opacity: 0;
+    transform: translate3d(55vw, -45vh, 0) rotateZ(38deg) rotateX(35deg) scale(0.55);
+  }
+  55% {
+    opacity: 1;
+  }
+  80% {
+    transform: translate3d(0, 6px, 0) rotateZ(-3deg) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.card3d {
+  position: relative;
+  display: block;
+  width: min(74vw, 19.5rem);
+  aspect-ratio: 5 / 7.6;
+  transform-style: preserve-3d;
+  transform: rotateY(180deg);
+  transition: transform 1.15s cubic-bezier(0.3, 1.25, 0.4, 1);
+  border-radius: 1.6rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.card3d:not(.is-flipped):hover {
+  transform: rotateY(180deg) translateY(-6px) rotateZ(-1.5deg);
+}
+.card3d.is-flipped {
+  transform: rotateY(0deg);
+  cursor: default;
+  animation: card-lift 1.15s cubic-bezier(0.3, 1.25, 0.4, 1) both;
+}
+@keyframes card-lift {
+  0% {
+    transform: rotateY(180deg) scale(1);
+  }
+  45% {
+    transform: rotateY(90deg) scale(1.12) translateZ(80px);
+  }
+  100% {
+    transform: rotateY(0deg) scale(1);
+  }
+}
+.card-face {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  border-radius: 1.6rem;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  box-shadow:
+    0 30px 60px -18px rgb(0 0 0 / 0.55),
+    0 0 0 1px rgb(255 255 255 / 0.18) inset;
+}
+.card-back {
+  transform: rotateY(180deg);
+  background-image: radial-gradient(circle at 30% 20%, rgb(255 255 255 / 0.18), transparent 55%);
+}
+.card-back-frame {
+  position: absolute;
+  inset: 0.7rem;
+  border-radius: 1.1rem;
+  border: 2px solid rgb(255 255 255 / 0.35);
+  background-image: repeating-linear-gradient(45deg, rgb(255 255 255 / 0.05) 0 8px, transparent 8px 16px);
+}
+.card-shine {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 0.45) 48%, transparent 62%);
+  background-size: 250% 100%;
+  background-position: 120% 0;
+}
+.is-flipped .card-shine {
+  animation: shine 1.4s 0.9s ease-out both;
+}
+@keyframes shine {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -60% 0;
+  }
+}
+.reveal-after {
+  animation: rise 0.7s 0.95s var(--ease-brand) both;
+}
+.mini-deal {
+  animation: mini-deal 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  transform-origin: 50% 100%;
+}
+@keyframes mini-deal {
+  from {
+    opacity: 0;
+    transform: perspective(600px) rotateX(-80deg) translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -264,5 +380,9 @@
   .winner-name {
     background: none;
     color: #fff;
+  }
+  .card3d,
+  .card3d.is-flipped {
+    animation: none !important;
   }
 }

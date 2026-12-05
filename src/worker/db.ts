@@ -22,6 +22,7 @@ export const SETTING_KEYS = [
   "hard_network_limit",
   "contact_email",
   "instagram_url",
+  "auto_winners",
 ] as const;
 
 export async function loadSettings(db: D1Database): Promise<Settings> {
@@ -44,6 +45,7 @@ export async function loadSettings(db: D1Database): Promise<Settings> {
     hard_network_limit: int("hard_network_limit", 40),
     contact_email: m.get("contact_email") || null,
     instagram_url: m.get("instagram_url") || null,
+    auto_winners: m.get("auto_winners") || null,
   };
 }
 

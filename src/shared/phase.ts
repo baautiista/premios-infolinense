@@ -19,6 +19,8 @@ export interface PhaseSettings {
   voting_opens_at: string | null;
   voting_closes_at: string | null;
   results_at: string | null;
+  /** «1»: al llegar results_at, los ganadores se publican solos tras el cierre. */
+  auto_winners?: string | null;
 }
 
 function at(iso: string | null): number {
@@ -38,6 +40,7 @@ export function effectivePhase(s: PhaseSettings, now: number = Date.now()): Phas
   if (p === "voting" && at(s.voting_opens_at) > now) p = "nominations";
   if ((p === "nominations" || p === "voting") && at(s.voting_closes_at) <= now) p = "closed";
   if (p === "winners" && at(s.results_at) > now) p = "closed";
+  if (p === "closed" && s.auto_winners === "1" && at(s.results_at) <= now) p = "winners";
   return p;
 }
 

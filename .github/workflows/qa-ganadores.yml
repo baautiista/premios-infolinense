@@ -1,0 +1,34 @@
+name: QA revelación de ganadores
+on:
+  workflow_dispatch:
+  push:
+    branches: ['qa/**']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - run: node --no-warnings --test --test-concurrency=1 tests/*.test.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Capturas
+        run: |
+          rm -rf .data
+          node scripts/dev-server.mjs --demo-ganadores=25 > server.log 2>&1 &
+          sleep 4
+          node scripts/qa/cartas.mjs
+      - if: always()
+        run: tail -n 40 server.log || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: screenshots/

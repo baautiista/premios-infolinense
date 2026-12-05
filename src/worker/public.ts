@@ -16,6 +16,8 @@ import type {
   WinnersData,
 } from "../shared/types";
 import {
+  EDITION_ID,
+  audit,
   currentPhase,
   loadSettings,
   orderNominees,
@@ -109,9 +111,64 @@ function winnersFrom(categories: CategoryRow[], byCat: Map<number, NomineeRow[]>
     .sort((a, b) => Number(b.category.votable) - Number(a.category.votable) || a.category.position - b.category.position);
 }
 
+/**
+ * Ganadores automáticos: al publicar resultados, cada categoría con votación que aún no tenga
+ * ganador elegido en el panel recibe la candidatura con más votos válidos (papeletas «valid»).
+ * Si hay empate en cabeza o ningún voto, se deja sin ganador para que decida la organización.
+ * Lo elegido a mano en el panel nunca se sobrescribe.
+ */
+let autoWinnersDone = false;
+async function ensureAutoWinners(env: Env) {
+  if (autoWinnersDone) return;
+  const { results: pending } = await env.DB.prepare(
+    "SELECT id FROM categories WHERE edition_id = ?1 AND published = 1 AND votable = 1 AND winner_nominee_id IS NULL",
+  )
+    .bind(EDITION_ID)
+    .all<{ id: number }>();
+  if (!pending.length) {
+    autoWinnersDone = true;
+    return;
+  }
+  const ids = pending.map((r) => r.id);
+  const { results: counts } = await env.DB.prepare(
+    `SELECT v.category_id, v.nominee_id, COUNT(*) AS n
+       FROM votes v JOIN ballots b ON b.id = v.ballot_id
+       JOIN nominees n ON n.id = v.nominee_id
+      WHERE b.status = 'valid' AND n.published = 1 AND n.is_alternate = 0
+        AND v.category_id IN (${ids.map(() => "?").join(",")})
+      GROUP BY v.category_id, v.nominee_id`,
+  )
+    .bind(...ids)
+    .all<{ category_id: number; nominee_id: number; n: number }>();
+  const now = new Date().toISOString();
+  let unresolved = 0;
+  for (const id of ids) {
+    const rows = counts.filter((r) => r.category_id === id).sort((x, y) => y.n - x.n);
+    if (!rows.length || (rows[1] && rows[1].n === rows[0].n)) {
+      unresolved++;
+      continue;
+    }
+    const res = await env.DB.prepare("UPDATE categories SET winner_nominee_id = ?1, updated_at = ?2 WHERE id = ?3 AND winner_nominee_id IS NULL")
+      .bind(rows[0].nominee_id, now, id)
+      .run();
+    if (res.meta.changes) {
+      await audit(env.DB, {
+        actor: "sistema",
+        action: "category.winner.auto",
+        entity: "category",
+        entity_id: id,
+        reason: "Publicación automática: candidatura con más votos válidos.",
+        after: { winner_nominee_id: rows[0].nominee_id, votes: rows.map((r) => [r.nominee_id, r.n]) },
+      });
+    }
+  }
+  if (!unresolved) autoWinnersDone = true;
+}
+
 export async function loadRoute(env: Env, url: URL): Promise<RoutePayload<unknown>> {
   const settings = await loadSettings(env.DB);
   const phase = currentPhase(settings);
+  if (phase === "winners" && settings.auto_winners === "1") await ensureAutoWinners(env);
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const ctx: Ctx = { env, settings, phase, site: await siteInfo(env, settings, phase), path };
   const seg = path.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
