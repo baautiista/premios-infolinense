@@ -1,0 +1,58 @@
+name: Imágenes de resultados para redes
+# Genera stories (9:16) y posts (4:5) con los ganadores y la clasificación de cada categoría.
+# El repositorio es público: el resultado se guarda CIFRADO (solo se descifra con la clave privada de la organización)
+# y el registro no muestra votos ni nombres.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  generar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Solo tras el cierre de la votación
+        run: |
+          now=$(date -u +%s); close=$(date -u -d '2026-12-05T22:59:00Z' +%s)
+          [ "$now" -ge "$close" ] || { echo "La votación aún no se ha cerrado."; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright==1.49.1 && python -m playwright install --with-deps chromium
+      - name: Resultados (sin mostrarlos en el registro)
+        run: |
+          npx --yes wrangler@4 d1 execute premios-infolinense --remote --json --command "
+            SELECT c.id AS cid, c.name AS cname, c.award_title, c.color, c.ink, c.position AS cpos, c.winner_nominee_id,
+                   n.id AS nid, n.name AS nname, n.subtitle, n.photo_portrait, n.photo_square,
+                   (SELECT COUNT(*) FROM votes v JOIN ballots b ON b.id = v.ballot_id WHERE v.nominee_id = n.id AND v.category_id = c.id AND b.status = 'valid') AS votes
+              FROM categories c JOIN nominees n ON n.category_id = c.id
+             WHERE c.published = 1 AND c.votable = 1 AND n.published = 1 AND n.is_alternate = 0
+             ORDER BY c.position, n.id" > /tmp/raw.json 2>/tmp/wrangler.log || { tail -5 /tmp/wrangler.log; exit 1; }
+          python scripts/redes/datos.py /tmp/raw.json /tmp/data.json > /tmp/notas.txt
+      - name: Imágenes
+        run: |
+          cp public/fonts/*.woff public/brand/logo-premios-infolinense.png public/brand/medios/infolinense.webp scripts/redes/
+          python scripts/redes/render.py resultados /tmp/data.json /tmp/out
+          cp /tmp/notas.txt /tmp/out/LEEME.txt
+          cd /tmp && zip -qr resultados.zip out
+      - name: Cifrar y guardar
+        run: |
+          openssl rand -hex 32 > /tmp/clave.txt
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in /tmp/resultados.zip -out /tmp/resultados.zip.enc -pass file:/tmp/clave.txt
+          openssl pkeyutl -encrypt -pubin -inkey scripts/redes/clave-publica.pem -pkeyopt rsa_padding_mode:oaep -in /tmp/clave.txt -out /tmp/clave.enc
+          git fetch origin redes-salida 2>/dev/null || true
+          git checkout --orphan redes-salida
+          git rm -rfq . 
+          cp /tmp/resultados.zip.enc /tmp/clave.enc .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add resultados.zip.enc clave.enc
+          git commit -qm "Imágenes de resultados (cifradas)"
+          git push -f origin redes-salida
