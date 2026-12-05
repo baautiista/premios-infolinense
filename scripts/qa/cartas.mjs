@@ -34,6 +34,21 @@ for (const [name, viewport] of [["movil", { width: 390, height: 844 }], ["pc", {
   await page.screenshot({ path: `screenshots/${name}-8-portada-web.png` });
   await page.close();
 }
+// Demostración pública con datos inventados
+{
+  const page = await b.newPage({ viewport: { width: 390, height: 844 } });
+  page.on("pageerror", (e) => errors.push(`demo: ${e.message}`));
+  await page.goto(base + "/ganadores?demo=1", { waitUntil: "networkidle" });
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: "screenshots/demo-1-cuenta-atras.png" });
+  await page.getByRole("button", { name: "Conocer a los ganadores" }).waitFor({ timeout: 40_000 });
+  await page.getByRole("button", { name: "Conocer a los ganadores" }).click();
+  await page.waitForTimeout(1500);
+  await page.getByRole("button", { name: "Descubrir al ganador" }).click();
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: "screenshots/demo-2-revelado.png", fullPage: true });
+  await page.close();
+}
 await b.close();
 console.log(errors.length ? errors.join("\n") : "Sin errores en consola");
 if (errors.length) process.exitCode = 1;
