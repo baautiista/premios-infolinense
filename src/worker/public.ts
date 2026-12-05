@@ -94,14 +94,15 @@ async function base(env: Env) {
 }
 
 /** Votos válidos por candidatura. Solo se consulta con los ganadores publicados (caché de 60 s por instancia). */
-let voteCache: { at: number; map: Map<number, number> } | null = null;
-async function voteCounts(env: Env): Promise<Map<number, number>> {
-  if (voteCache && Date.now() - voteCache.at < 60_000) return voteCache.map;
+let voteCache: { at: number; key: string; map: Map<number, number> } | null = null;
+async function voteCounts(env: Env, settings: Settings): Promise<Map<number, number>> {
+  const key = `${settings.voting_closes_at}|${settings.results_at}`;
+  if (voteCache && voteCache.key === key && Date.now() - voteCache.at < 60_000) return voteCache.map;
   const { results } = await env.DB.prepare(
     "SELECT v.nominee_id, COUNT(*) AS n FROM votes v JOIN ballots b ON b.id = v.ballot_id WHERE b.status = 'valid' GROUP BY v.nominee_id",
   ).all<{ nominee_id: number; n: number }>();
   const map = new Map(results.map((r) => [r.nominee_id, r.n]));
-  voteCache = { at: Date.now(), map };
+  voteCache = { at: Date.now(), key, map };
   return map;
 }
 
@@ -322,7 +323,7 @@ async function winnersPage(ctx: Ctx, route: "winners" | "palmares"): Promise<Rou
   let awards: Winner[] = [];
   if (published) {
     const { categories, nominees } = await base(ctx.env);
-    awards = winnersFrom(categories, groupNominees(categories, nominees, ctx.phase), ctx.settings, await voteCounts(ctx.env));
+    awards = winnersFrom(categories, groupNominees(categories, nominees, ctx.phase), ctx.settings, await voteCounts(ctx.env, ctx.settings));
   }
   return page(ctx, route, { awards, published }, {
     title: route === "winners" ? `Descubre a los ganadores · ${SITE_NAME}` : `Palmarés · ${SITE_NAME}`,
@@ -335,7 +336,7 @@ async function winnersPage(ctx: Ctx, route: "winners" | "palmares"): Promise<Rou
 async function winnerPage(ctx: Ctx, slug: string): Promise<RoutePayload<WinnerData | null>> {
   if (ctx.phase !== "winners") return notFound(ctx);
   const { categories, nominees } = await base(ctx.env);
-  const award = winnersFrom(categories, groupNominees(categories, nominees, ctx.phase), ctx.settings, await voteCounts(ctx.env)).find(
+  const award = winnersFrom(categories, groupNominees(categories, nominees, ctx.phase), ctx.settings, await voteCounts(ctx.env, ctx.settings)).find(
     (w) => w.winner?.slug === slug,
   );
   if (!award || !award.winner) return notFound(ctx);
