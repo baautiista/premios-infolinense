@@ -93,7 +93,7 @@ def ganador(a, kind):
     ph = 760 if story else 560
     if co:
         half = (ph - 14) // 2
-        pics = f'<div style="display:flex;gap:14px">{photo(w, half, c["color"], "30px", c["ink"], 110, round(ph*1.15))}{photo(co, half, c["color"], "30px", c["ink"], 110, round(ph*1.15))}</div>'
+        pics = f'<div style="display:flex;gap:14px">{photo(w, half, c["color"], "30px", c["ink"], 110, round(ph*(0.9 if story else 1.0)))}{photo(co, half, c["color"], "30px", c["ink"], 110, round(ph*(0.9 if story else 1.0)))}</div>'
         w = {**w, "name": f'{w["name"]} y {co["name"]}', "subtitle": "Premio compartido · ex aequo"}
     else:
         pics = photo(w, ph, c['color'], '40px', c['ink'], 200)
