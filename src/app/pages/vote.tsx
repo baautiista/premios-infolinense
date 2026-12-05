@@ -213,6 +213,11 @@ export function VotePage({ data, site }: { data: VoteData; site: SiteInfo }) {
       <Notice title="Votaciones finalizadas">
         <p>Próximamente conoceremos a los ganadores.</p>
         {site.phase.results_at && <p className="text-mist">Publicación de resultados: {formatMadrid(site.phase.results_at)}.</p>}
+        <p>
+          <Link href="/ganadores" className="btn btn-lime">
+            Ver la cuenta atrás
+          </Link>
+        </p>
       </Notice>
     );
   }

@@ -26,6 +26,36 @@ await env.DB.prepare("INSERT INTO admin_users (email, name, role, password_hash,
 
 if (args.phase) await env.DB.prepare("UPDATE settings SET value = ?1 WHERE key = 'phase'").bind(args.phase).run();
 
+// Demostración de la publicación automática: --demo-ganadores=SEGUNDOS
+// Crea papeletas de ejemplo, cierra la votación y publica los ganadores dentro de SEGUNDOS.
+if (args["demo-ganadores"] !== undefined) {
+  const secs = Number(args["demo-ganadores"]) || 0;
+  const { results: noms } = await env.DB.prepare(
+    "SELECT n.id, n.category_id FROM nominees n JOIN categories c ON c.id = n.category_id WHERE c.votable = 1 AND c.published = 1 AND n.published = 1 AND n.is_alternate = 0 ORDER BY n.category_id, n.id",
+  ).all();
+  const byCat = new Map();
+  for (const n of noms) (byCat.get(n.category_id) ?? byCat.set(n.category_id, []).get(n.category_id)).push(n.id);
+  const now = new Date();
+  for (let i = 0; i < 12; i++) {
+    const r = await env.DB.prepare(
+      "INSERT INTO ballots (edition_id, device_hash, receipt_hash, status, local_day, created_at) VALUES (1, ?1, ?2, 'valid', '2026-12-05', ?3)",
+    ).bind(`demo-${i}`, `demo-r-${i}`, now.toISOString()).run();
+    const ballotId = r.meta.last_row_id;
+    for (const [cat, ids] of byCat) {
+      // Reparto desigual para que siempre haya un ganador claro
+      const pick = ids[i < 6 ? 0 : i < 9 ? 1 % ids.length : i % ids.length];
+      await env.DB.prepare("INSERT INTO votes (ballot_id, category_id, nominee_id) VALUES (?1, ?2, ?3)").bind(ballotId, cat, pick).run();
+    }
+  }
+  const set = (k, v) => env.DB.prepare("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(k, v).run();
+  await set("phase", "voting");
+  await set("voting_opens_at", new Date(now.getTime() - 86_400_000).toISOString());
+  await set("voting_closes_at", new Date(now.getTime() - 60_000).toISOString());
+  await set("results_at", new Date(now.getTime() + secs * 1000).toISOString());
+  await set("auto_winners", "1");
+  console.log(`Demo: ganadores en ${secs} s`);
+}
+
 const assets = localAssets(path.join(root, "dist", "client"));
 
 http

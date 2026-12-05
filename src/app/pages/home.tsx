@@ -43,9 +43,23 @@ export function PhaseCallout({ site }: { site: SiteInfo }) {
         </p>
       );
     case "closed":
-      return <p className={box}>Votaciones finalizadas. Próximamente conoceremos a los ganadores.</p>;
+      return (
+        <p className={box}>
+          Votaciones finalizadas.{" "}
+          <Link href="/ganadores" className="font-bold underline decoration-lime decoration-2 underline-offset-4">
+            Sigue la cuenta atrás de los ganadores
+          </Link>
+        </p>
+      );
     case "winners":
-      return <p className={box}>Ya conocemos a los ganadores de la I edición de los Premios InfoLinense.</p>;
+      return (
+        <p className={box}>
+          Ya conocemos a los ganadores de la I edición.{" "}
+          <Link href="/ganadores" className="font-bold underline decoration-lime decoration-2 underline-offset-4">
+            Conocer a los ganadores
+          </Link>
+        </p>
+      );
   }
 }
 

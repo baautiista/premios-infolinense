@@ -1,0 +1,38 @@
+name: QA revelación de ganadores
+on:
+  workflow_dispatch:
+  push:
+    branches: ['qa/**']
+permissions:
+  contents: write
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - run: node --no-warnings --test --test-concurrency=1 tests/*.test.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Capturas
+        run: |
+          rm -rf .data
+          node scripts/dev-server.mjs --demo-ganadores=25 > server.log 2>&1 &
+          sleep 4
+          node scripts/qa/cartas.mjs
+      - if: always()
+        run: tail -n 40 server.log || true
+      - if: always()
+        name: Guardar capturas en la rama
+        run: |
+          mkdir -p qa-capturas && cp screenshots/*.png qa-capturas/ 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add -f qa-capturas
+          git commit -m "Capturas QA" || exit 0
+          git push

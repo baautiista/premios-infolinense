@@ -429,3 +429,54 @@ describe("Web pública", () => {
     assert.doesNotMatch(r.text, /<script>alert\(1\)<\/script>/);
   });
 });
+
+describe("Publicación automática de ganadores", () => {
+  test("cierre → cuenta atrás → ganadores por votos válidos; los empates quedan para la organización", async () => {
+    const ago = (ms) => new Date(Date.now() - ms).toISOString();
+    await setPhase("voting", { voting_opens_at: ago(86_400_000), voting_closes_at: ago(60_000), results_at: new Date(Date.now() + 3_600_000).toISOString() });
+    await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_winners', '1')").run();
+    await env.DB.prepare("UPDATE categories SET winner_nominee_id = NULL").run();
+
+    // Votación cerrada, todavía sin ganadores
+    let r = await call("/api/vote/status");
+    assert.equal(r.json.phase, "closed");
+    r = await call("/api/page?path=%2Fganadores");
+    assert.equal(r.json.data.published, false);
+
+    const a = await catAndNominees("merito-deportivo");
+    const t = await catAndNominees("carnaval-linense");
+    const [w, l] = a.nominees.filter((n) => n.published && !n.is_alternate);
+    const [t1, t2] = t.nominees.filter((n) => n.published && !n.is_alternate);
+    const ballot = async (i, status, picks) => {
+      const res = await env.DB.prepare(
+        "INSERT INTO ballots (edition_id, device_hash, receipt_hash, status, local_day, created_at) VALUES (1, ?1, ?2, ?3, '2026-12-05', ?4)",
+      )
+        .bind(`auto-${i}`, `auto-r-${i}`, status, ago(120_000))
+        .run();
+      for (const [cat, nom] of picks)
+        await env.DB.prepare("INSERT INTO votes (ballot_id, category_id, nominee_id) VALUES (?1, ?2, ?3)").bind(res.meta.last_row_id, cat, nom).run();
+    };
+    await ballot(1, "valid", [[a.categoryId, w.id], [t.categoryId, t1.id]]);
+    await ballot(2, "valid", [[a.categoryId, w.id], [t.categoryId, t2.id]]);
+    await ballot(3, "valid", [[a.categoryId, l.id]]);
+    // Las papeletas en revisión o anuladas no cuentan
+    await ballot(4, "review", [[a.categoryId, l.id]]);
+    await ballot(5, "annulled", [[a.categoryId, l.id]]);
+
+    await env.DB.prepare("UPDATE settings SET value = ?1 WHERE key = 'results_at'").bind(ago(1000)).run();
+    r = await call("/api/page?path=%2Fganadores");
+    assert.equal(r.json.site.phase.phase, "winners");
+    assert.equal(r.json.data.published, true);
+    const award = r.json.data.awards.find((x) => x.category.id === a.categoryId);
+    assert.equal(award.winner.id, w.id);
+    assert.ok(award.nominees.length > 1, "incluye al resto de candidaturas para felicitarlas");
+    assert.equal(r.json.data.awards.find((x) => x.category.id === t.categoryId), undefined, "empate: sin ganador automático");
+    assert.equal(await count("SELECT winner_nominee_id AS n FROM categories WHERE id = ?1", t.categoryId), null);
+    assert.equal(await count("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'category.winner.auto'"), 1);
+
+    // Sin publicación automática, sigue en «cerrada» aunque haya pasado la hora
+    await env.DB.prepare("UPDATE settings SET value = '0' WHERE key = 'auto_winners'").run();
+    r = await call("/api/vote/status");
+    assert.equal(r.json.phase, "closed");
+  });
+});
