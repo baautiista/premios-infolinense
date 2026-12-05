@@ -44,7 +44,7 @@ jobs:
           [ -n "$ID" ] || { echo "No encuentro la base de datos"; exit 1; }
           sed -i "s/REEMPLAZAR_CON_EL_ID_DE_D1/$ID/" wrangler.toml
           npx --yes wrangler@4 d1 execute premios-infolinense --remote --json --command "
-            SELECT c.id AS cid, c.name AS cname, c.award_title, c.color, c.ink, c.position AS cpos, c.winner_nominee_id,
+            SELECT c.id AS cid, c.name AS cname, c.award_title, c.color, c.ink, c.position AS cpos, c.winner_nominee_id, c.co_winner_nominee_id,
                    n.id AS nid, n.name AS nname, n.subtitle, n.photo_portrait, n.photo_square,
                    ${{ inputs.prueba && '0' || '(SELECT COUNT(*) FROM votes v JOIN ballots b ON b.id = v.ballot_id WHERE v.nominee_id = n.id AND v.category_id = c.id AND b.status = ''valid'')' }} AS votes
               FROM categories c JOIN nominees n ON n.category_id = c.id

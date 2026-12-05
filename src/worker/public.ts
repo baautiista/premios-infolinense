@@ -112,6 +112,7 @@ function winnersFrom(categories: CategoryRow[], byCat: Map<number, NomineeRow[]>
     .map((c) => {
       const list = byCat.get(c.id) ?? [];
       const winner = list.find((n) => n.id === c.winner_nominee_id);
+      const co = c.co_winner_nominee_id ? list.find((n) => n.id === c.co_winner_nominee_id) : undefined;
       const ordered = counts
         ? [...list].sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0) || a.name.localeCompare(b.name, "es"))
         : orderNominees(list, settings.nominee_order);
@@ -120,6 +121,7 @@ function winnersFrom(categories: CategoryRow[], byCat: Map<number, NomineeRow[]>
         category: toPublicCategory(c, list.length),
         nominees: ordered.map(toPublicNominee),
         winner: winner ? toPublicNominee(winner) : null,
+        ...(co ? { coWinner: toPublicNominee(co) } : {}),
         reason: c.winner_reason,
         ...(votes ? { votes, total: Object.values(votes).reduce((s, n) => s + n, 0) } : {}),
       };
@@ -336,9 +338,11 @@ async function winnersPage(ctx: Ctx, route: "winners" | "palmares"): Promise<Rou
 async function winnerPage(ctx: Ctx, slug: string): Promise<RoutePayload<WinnerData | null>> {
   if (ctx.phase !== "winners") return notFound(ctx);
   const { categories, nominees } = await base(ctx.env);
-  const award = winnersFrom(categories, groupNominees(categories, nominees, ctx.phase), ctx.settings, await voteCounts(ctx.env, ctx.settings)).find(
-    (w) => w.winner?.slug === slug,
+  let award = winnersFrom(categories, groupNominees(categories, nominees, ctx.phase), ctx.settings, await voteCounts(ctx.env, ctx.settings)).find(
+    (w) => w.winner?.slug === slug || w.coWinner?.slug === slug,
   );
+  // Premio compartido: la página de cada ganador le muestra a él en primer lugar
+  if (award?.coWinner?.slug === slug) award = { ...award, winner: award.coWinner, coWinner: award.winner };
   if (!award || !award.winner) return notFound(ctx);
   return page(ctx, "winner", { award }, {
     title: `${award.winner.name}, ${award.category.name} · ${SITE_NAME}`,
@@ -373,7 +377,10 @@ export async function sitemapPaths(env: Env): Promise<string[]> {
   if (phase === "voting") paths.push("/votar");
   if (phase === "winners") {
     paths.push("/ganadores", "/palmares");
-    for (const w of winnersFrom(categories, byCat, settings)) if (w.winner) paths.push(`/ganadores/${w.winner.slug}`);
+    for (const w of winnersFrom(categories, byCat, settings)) {
+      if (w.winner) paths.push(`/ganadores/${w.winner.slug}`);
+      if (w.coWinner) paths.push(`/ganadores/${w.coWinner.slug}`);
+    }
   }
   return paths;
 }

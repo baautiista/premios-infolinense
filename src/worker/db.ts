@@ -71,6 +71,7 @@ export interface CategoryRow {
   published: number;
   position: number;
   winner_nominee_id: number | null;
+  co_winner_nominee_id?: number | null;
   winner_reason: string | null;
 }
 

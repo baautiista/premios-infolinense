@@ -7,7 +7,7 @@ rows = raw[0]["results"] if isinstance(raw, list) else raw["results"]
 site = sys.argv[3] if len(sys.argv) > 3 else "https://premios.infolinense.com"
 cats = {}
 for r in rows:
-    c = cats.setdefault(r["cid"], {"category": {"name": r["cname"], "award_title": r["award_title"], "color": r["color"], "ink": r["ink"]}, "pos": r["cpos"], "winner_id": r["winner_nominee_id"], "ranking": []})
+    c = cats.setdefault(r["cid"], {"category": {"name": r["cname"], "award_title": r["award_title"], "color": r["color"], "ink": r["ink"]}, "pos": r["cpos"], "winner_id": r["winner_nominee_id"], "co_id": r.get("co_winner_nominee_id"), "ranking": []})
     photo = r["photo_portrait"] or r["photo_square"]
     c["ranking"].append({"id": r["nid"], "name": r["nname"], "subtitle": r["subtitle"], "photo": (site + photo) if photo and photo.startswith("/") else photo, "votes": r["votes"]})
 awards = []
@@ -23,6 +23,7 @@ for c in sorted(cats.values(), key=lambda x: x["pos"]):
         wi = 0
     else:
         notes.append(f"Empate o sin votos en {c['category']['name']}: sin imagen de ganador")
-    awards.append({"category": c["category"], "ranking": rk, "winner_index": wi})
+    co = next((i for i, x in enumerate(rk) if c.get("co_id") and x["id"] == c["co_id"]), None)
+    awards.append({"category": c["category"], "ranking": rk, "winner_index": wi, "co_index": co})
 json.dump({"awards": awards}, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
 print("\n".join(notes) or "Todas las categorías tienen ganador")

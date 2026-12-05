@@ -63,6 +63,8 @@ export interface Winner {
   category: PublicCategory;
   nominees: PublicNominee[];
   winner: PublicNominee | null;
+  /** Premio compartido (ex aequo) por decisión de la redacción. */
+  coWinner?: PublicNominee | null;
   reason: string | null;
   /** Votos válidos por candidatura (solo con los ganadores publicados). */
   votes?: Record<number, number>;

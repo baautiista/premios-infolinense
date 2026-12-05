@@ -216,13 +216,22 @@ function PlayingCard({ award, flipped, onFlip, label }: { award: Winner; flipped
         >
           {/* Cara: ganador */}
           <span className="card-face card-front" style={{ background: c.color, color: c.ink }}>
-            <span className="block p-2.5 pb-0">
-              <Portrait nominee={w} color={c.color} priority className="rounded-[1.1rem]" />
-            </span>
+            {award.coWinner ? (
+              <span className="grid grid-cols-2 gap-1.5 p-2.5 pb-0">
+                <Portrait nominee={w} color={c.color} priority className="rounded-[0.9rem]" />
+                <Portrait nominee={award.coWinner} color={c.color} priority className="rounded-[0.9rem]" />
+              </span>
+            ) : (
+              <span className="block p-2.5 pb-0">
+                <Portrait nominee={w} color={c.color} priority className="rounded-[1.1rem]" />
+              </span>
+            )}
             <span className="block px-4 pt-3 pb-4 text-left">
-              <span className="block text-[0.68rem] font-bold tracking-[0.14em] uppercase opacity-80">{label}</span>
-              <span className="display mt-1 block text-[clamp(1.35rem,6vw,1.9rem)] leading-[1.02]">{w.name}</span>
-              {w.subtitle && <span className="mt-1 block truncate text-sm font-semibold opacity-80">{w.subtitle}</span>}
+              <span className="block text-[0.68rem] font-bold tracking-[0.14em] uppercase opacity-80">{award.coWinner ? "Premio compartido · ex aequo" : label}</span>
+              <span className={`display mt-1 block leading-[1.02] ${award.coWinner ? "text-[clamp(1.05rem,4.6vw,1.4rem)]" : "text-[clamp(1.35rem,6vw,1.9rem)]"}`}>
+                {award.coWinner ? `${w.name} y ${award.coWinner.name}` : w.name}
+              </span>
+              {w.subtitle && !award.coWinner && <span className="mt-1 block truncate text-sm font-semibold opacity-80">{w.subtitle}</span>}
             </span>
             <span className="card-shine" aria-hidden="true" />
           </span>
@@ -342,7 +351,8 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
   }
 
   const c = current.category;
-  const others = current.nominees.filter((n) => n.id !== current.winner!.id);
+  const others = current.nominees.filter((n) => n.id !== current.winner!.id && n.id !== current.coWinner?.id);
+  const winnerNames = current.coWinner ? `${current.winner!.name} y ${current.coWinner.name}` : current.winner!.name;
   const last = index === awards.length - 1;
   return (
     <div className="relative overflow-hidden">
@@ -369,10 +379,11 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
           </button>
         ) : (
           <div className="mt-8 w-full max-w-3xl" key={`after-${index}`}>
-            <p className="kicker reveal-after text-lime">¡Enhorabuena, {current.winner!.name}!</p>
+            <p className="kicker reveal-after text-lime">¡Enhorabuena, {winnerNames}!</p>
             {current.votes && (
               <p className="reveal-after mt-3 text-[clamp(1.6rem,6vw,2.4rem)] font-black">
                 {votesLabel(current.votes[current.winner!.id] ?? 0)}
+                {current.coWinner ? " cada uno" : ""}
                 <span className="ml-2 text-lg font-semibold text-white/75">{pct(current.votes[current.winner!.id] ?? 0, current.total ?? 0)}</span>
               </p>
             )}
@@ -409,7 +420,7 @@ export function WinnersPage({ data, site }: { data: WinnersData; site: SiteInfo 
           </div>
         )}
         <p className="sr-only" aria-live="polite">
-          {isFlipped ? `${c.name}: gana ${current.winner!.name}` : ""}
+          {isFlipped ? `${c.name}: gana ${winnerNames}` : ""}
         </p>
       </Section>
 
@@ -467,7 +478,8 @@ export function PalmaresPage({ data, site }: { data: WinnersData; site: SiteInfo
               <div className="mt-4">
                 <CategoryTag category={a.category} size="sm" />
                 <p className="mt-2 text-sm font-semibold text-mist">{a.category.award_title}</p>
-                <h2 className="display mt-1 text-[1.9rem] leading-tight group-hover:underline">{a.winner!.name}</h2>
+                <h2 className="display mt-1 text-[1.9rem] leading-tight group-hover:underline">{a.coWinner ? `${a.winner!.name} y ${a.coWinner.name}` : a.winner!.name}</h2>
+                {a.coWinner && <p className="text-sm font-semibold text-mist">Premio compartido · ex aequo</p>}
                 {a.votes && <p className="mt-1 text-sm font-semibold text-lime">{votesLabel(a.votes[a.winner!.id] ?? 0)}</p>}
               </div>
             </Link>

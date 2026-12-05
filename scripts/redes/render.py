@@ -60,10 +60,11 @@ def page(w, h, body, story):
     return f"<!doctype html><html lang=es><head><meta charset=utf-8><style>{css}</style></head><body>{body}</body></html>"
 
 
-def photo(n, size, color, radius, ink="#fff", fs=None):
+def photo(n, size, color, radius, ink="#fff", fs=None, h=None):
+    h = h or size
     if n.get("photo"):
-        return f'<img class="ph" src="{E(n["photo"])}" style="width:{size}px;height:{size if isinstance(size,int) else size}px;border-radius:{radius};" alt="">'
-    return f'<div class="ini" style="width:{size}px;height:{size}px;border-radius:{radius};background:{color};color:{ink};font-size:{fs or size//3}px">{E(initials(n["name"]))}</div>'
+        return f'<img class="ph" src="{E(n["photo"])}" style="width:{size}px;height:{h}px;border-radius:{radius};" alt="">'
+    return f'<div class="ini" style="width:{size}px;height:{h}px;border-radius:{radius};background:{color};color:{ink};font-size:{fs or size//3}px">{E(initials(n["name"]))}</div>'
 
 
 def footer(url=True):
@@ -88,18 +89,25 @@ def ultimas(kind):
 def ganador(a, kind):
     story = kind == "story"
     c = a["category"]; w = a["ranking"][a["winner_index"]]
+    co = a["ranking"][a["co_index"]] if a.get("co_index") is not None else None
     ph = 760 if story else 560
+    if co:
+        half = (ph - 14) // 2
+        pics = f'<div style="display:flex;gap:14px">{photo(w, half, c["color"], "30px", c["ink"], 110, round(ph*1.15))}{photo(co, half, c["color"], "30px", c["ink"], 110, round(ph*1.15))}</div>'
+        w = {**w, "name": f'{w["name"]} y {co["name"]}', "subtitle": "Premio compartido · ex aequo"}
+    else:
+        pics = photo(w, ph, c['color'], '40px', c['ink'], 200)
     body = f"""<div class="wrap" style="padding-top:{120 if story else 56}px">
       <img class="logo" src="logo-premios-infolinense.png" alt="" style="width:{380 if story else 280}px">
       <div style="margin-top:{46 if story else 26}px"><span class="tag" style="background:{c['color']};color:{c['ink']}">{E(c['name'])}</span></div>
       <p class="title" style="font-size:{58 if story else 48}px;margin-top:18px">{E(c.get('award_title') or c['name'])}</p>
       <div style="position:relative;margin-top:{44 if story else 28}px">
-        <div style="padding:14px;border-radius:52px;background:{c['color']};box-shadow:0 40px 80px -30px #000a">{photo(w, ph, c['color'], '40px', c['ink'], 200)}</div>
+        <div style="padding:14px;border-radius:52px;background:{c['color']};box-shadow:0 40px 80px -30px #000a">{pics}</div>
         <span style="position:absolute;left:50%;bottom:-34px;transform:translateX(-50%);white-space:nowrap" class="url">¡Enhorabuena!</span>
       </div>
       <p class="kicker" style="margin-top:{70 if story else 52}px">Elección del público</p>
-      <h1 class="title" style="font-size:{(84 if len(w['name'])<22 else 66) if story else (66 if len(w['name'])<22 else 54)}px;margin-top:14px;max-width:960px">{E(w['name'])}</h1>
-      {f'<p style="font-size:{34 if story else 30}px;font-weight:600;opacity:.88;margin-top:14px;max-width:900px">{E(w["subtitle"])}</p>' if w.get('subtitle') and story else ''}
+      <h1 class="title" style="font-size:{(84 if len(w['name'])<22 else 66 if len(w['name'])<40 else 50) if story else (66 if len(w['name'])<22 else 54 if len(w['name'])<40 else 40)}px;margin-top:14px;max-width:960px">{E(w['name'])}</h1>
+      {f'<p style="font-size:{34 if story else 30}px;font-weight:600;opacity:.88;margin-top:14px;max-width:900px">{E(w["subtitle"])}</p>' if w.get('subtitle') and (story or co) else ''}
     </div>{footer(url=story)}"""
     return body
 
@@ -115,7 +123,7 @@ def clasificacion(a, kind):
     for i, x in enumerate(r):
         if x.get("votes") != last:
             pos = i + 1; last = x.get("votes")
-        win = i == a["winner_index"]
+        win = i == a["winner_index"] or (a.get("co_index") is not None and i == a["co_index"])
         bg = f"background:{LIME};color:{NAVY}" if win else "background:#ffffff18;color:#fff"
         rows.append(f"""<li style="display:flex;align-items:center;gap:26px;height:{row_h}px;border-radius:{row_h//2}px;padding:0 34px 0 14px;{bg};{'box-shadow:0 20px 50px -20px #000c;' if win else ''}">
           {photo(x, ph, c['color'], '50%', c['ink'], ph//3)}
@@ -141,6 +149,8 @@ def ganadores(awards, kind):
         if a["winner_index"] is None:
             continue
         c = a["category"]; w = a["ranking"][a["winner_index"]]
+        if a.get("co_index") is not None:
+            w = {**w, "name": f'{w["name"]} y {a["ranking"][a["co_index"]]["name"].split(" (")[0].split(" —")[0]}'}
         if story:
             items.append(f"""<li style="display:flex;flex-direction:column;align-items:center;gap:10px">
               {photo(w, 156, c['color'], '50%', c['ink'], 50)}
